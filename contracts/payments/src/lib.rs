@@ -22,10 +22,9 @@ pub enum PaymentData {
 pub enum PaymentError {
     InvalidAmount = 1,
     UnsupportedAsset = 2,
-    NoDeposit = 3,
-    AmountExceedsBalance = 4,
-    ArithmeticOverflow = 5,
-    ArithmeticUnderflow = 6,
+    AmountExceedsBalance = 3,
+    ArithmeticOverflow = 4,
+    ArithmeticUnderflow = 5,
 }
 
 #[contractevent]
@@ -125,6 +124,7 @@ impl Payment {
         // Extend TTL (Time-To-Live) so the user's balance isn't archived
         // Extends to 30 days (~518,400 ledgers) if remaining TTL drops below ~7 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         LogDeposit {
             user_address,
@@ -191,6 +191,7 @@ impl Payment {
         env.storage().persistent().set(&user_balance_key, &new_user_balance);
 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         let token_client: TokenClient = token::Client::new(&env, &asset);
 
@@ -236,6 +237,7 @@ impl Payment {
         env.storage().persistent().set(&user_balance_key, &0_i128);
 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         let token_client: TokenClient = token::Client::new(&env, asset);
 
