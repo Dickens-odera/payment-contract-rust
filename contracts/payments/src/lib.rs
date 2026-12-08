@@ -40,7 +40,7 @@ pub struct LogDeposit {
     pub user_address: Address,
     /*token_address: Address, */
     pub amount: i128,
-    pub user_balance: i128,
+    pub new_user_balance: i128,
     pub total_deposits: i128,
     #[topic]
     pub timestamp: u64,
@@ -49,7 +49,8 @@ pub struct LogDeposit {
 #[contractevent]
 pub struct LogWithdraw{
     #[topic]
-    user_address: Address,
+    caller: Address,
+    recipient: Address,
     amount: i128,
     #[topic]
     timestamp: u64
@@ -103,7 +104,7 @@ impl Payment {
         LogDeposit {
             user_address,
             amount,
-            user_balance: new_user_balance,
+            new_user_balance,
             total_deposits: total_deposit,
             timestamp: last_deposit_timestamp
         }.publish(&env);                                                                                                                                                                           
@@ -140,7 +141,7 @@ impl Payment {
 
         let key: PaymentData = PaymentData::Balance(user_address.clone());
 
-        let current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        let mut current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
         let mut total_deposit_balance: i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
         
         let timestamp: u64 = env.ledger().timestamp();
@@ -149,17 +150,18 @@ impl Payment {
             return Err(WithdrawalError::AmountExceedsBalance);
         }
 
-        let new_user_balance: i128 = current_user_balance - amount;
+        current_user_balance -= amount;
         
         total_deposit_balance -= amount;
 
         env.storage().instance().set(&TOTAL_DEPOSIT, &total_deposit_balance);
-        env.storage().persistent().set(&key, &new_user_balance);
+        env.storage().persistent().set(&key, &current_user_balance);
 
         env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         LogWithdraw{
-            user_address,
+            caller: user_address.clone(),
+            recipient: user_address,
             amount,
             timestamp
         }.publish(&env);
@@ -174,7 +176,37 @@ impl Payment {
         //use mappings to check the user's deposits
     }
 
-    pub fn withdraw_all(/*env: Env, payment_id: u64*/){
+    pub fn withdraw_all(env: Env, user_address: Address) -> Result<bool, WithdrawalError>{
+        user_address.require_auth();
+
+        let key: PaymentData = PaymentData::Balance(user_address.clone());
+        let timestamp: u64 = env.ledger().timestamp();
+
+        let mut user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        if user_balance == 0 {
+            return Err(WithdrawalError::AmountExceedsBalance);
+        }
+
+        user_balance  = 0;
+
+        env.storage().persistent().set(&key, &user_balance);
+
+        LogWithdraw {
+            caller: user_address.clone(),
+            recipient: user_address,
+            amount: user_balance,
+            timestamp
+        }.publish(&env);
+
+        Ok(true)
+
+    }
+
+    pub fn emergency_pause(/*env: Env*/){
+
+    }
+
+    pub fn un_pause(/*env: Env*/){
 
     }
 
