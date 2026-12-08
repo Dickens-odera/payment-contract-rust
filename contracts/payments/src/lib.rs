@@ -30,7 +30,8 @@ pub enum PaymentError {
 pub enum WithdrawalError {
     NoDeposit = 1,
     InvalidAmount = 2,
-    AmountExceedsBalance  = 3
+    AmountExceedsBalance  = 3,
+    ArithmeticUnderflow = 4
 }
 
 #[contractevent]
@@ -91,16 +92,7 @@ impl Payment {
         if amount <= 0 {
             return Err(PaymentError::InvalidAmount);
         }
-        //amount here must be greator than zero
-        //asset here should not be a personal address but a contract address of an asset or native asset(XLM)
-        //use struct to record the users's deposits and total deposits
-        //use custom errors to enforce conditions
-        //record a deposit event that takes in parameters and values
-        //can we make this an authenticated request?
-        //which asset are we depositing: USDC or XLM?
-        //can we strictly enforce the assets expected to be deposited?
-        //can I give these custom errors some string value within the enum to make it human readable?
-        //record the user's new balance in a map
+
         let timestamp: u64 = env.ledger().timestamp();
 
         let token_client: TokenClient = token::Client::new(&env, &asset);
@@ -110,11 +102,25 @@ impl Payment {
         let user_balance_key:PaymentData = PaymentData::Balance(user_address.clone(), asset.clone());
         let asset_balance_key:PaymentData = PaymentData::TotalDeposit(asset.clone());
 
-        let current_user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0); //use persistent for user specific state
-        let new_user_balance: i128 = current_user_balance.checked_add(amount).ok_or(PaymentError::ArithmeticOverflow)?;
+        let current_user_balance: i128 = env
+            .storage()
+            .persistent()
+            .get(&user_balance_key)
+            .unwrap_or(0); //use persistent for user specific state
 
-        let total_deposit : i128 = env.storage().instance().get(&asset_balance_key).unwrap_or(0);
-        let new_deposit_total: i128 = total_deposit.checked_add(amount).ok_or(PaymentError::ArithmeticOverflow)?;
+        let new_user_balance: i128 = current_user_balance
+            .checked_add(amount)
+            .ok_or(PaymentError::ArithmeticOverflow)?;
+
+        let total_deposit : i128 = env
+            .storage()
+            .instance()
+            .get(&asset_balance_key)
+            .unwrap_or(0);
+
+        let new_deposit_total: i128 = total_deposit
+            .checked_add(amount)
+            .ok_or(PaymentError::ArithmeticOverflow)?;
 
         env.storage().instance().set(&asset_balance_key, &new_deposit_total);
         env.storage().persistent().set(&user_balance_key, &new_user_balance); 
@@ -210,26 +216,37 @@ impl Payment {
     }
 
     #[when_not_paused]
-    pub fn withdraw_all(env: Env, user_address: Address, asset: Address) -> Result<bool, WithdrawalError>{
+    pub fn withdraw_all(env: Env, user_address: Address, asset: &Address) -> Result<bool, WithdrawalError>{
         user_address.require_auth();
 
-        let key: PaymentData = PaymentData::Balance(user_address.clone(), asset);
-        let timestamp: u64 = env.ledger().timestamp();
+        let user_balance_key: PaymentData = PaymentData::Balance(user_address.clone(), asset.clone());
+        let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset.clone());
 
-        let user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        let user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0);
         if user_balance == 0 {
             return Err(WithdrawalError::AmountExceedsBalance);
         }
 
-        let mut total_deposit: i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
+        let timestamp: u64 = env.ledger().timestamp();
 
-        total_deposit -= user_balance;
+        let token_client: TokenClient = token::Client::new(&env, asset);
+        token_client.transfer(&env.current_contract_address(), user_address.clone(), &user_balance);
 
-        env.storage().instance().set(&TOTAL_DEPOSIT, &total_deposit);
+        let total_deposit: i128 = env
+            .storage()
+            .instance()
+            .get(&asset_balance_key)
+            .unwrap_or(0);
 
-        env.storage().persistent().set(&key, &0_i128);
+        let new_asset_balance: i128 = total_deposit
+            .checked_sub(user_balance)
+            .ok_or(WithdrawalError::ArithmeticUnderflow)?;
 
-        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().instance().set(&asset_balance_key, &new_asset_balance);
+
+        env.storage().persistent().set(&user_balance_key, &0_i128);
+
+        env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         LogWithdraw {
             caller: user_address.clone(),
