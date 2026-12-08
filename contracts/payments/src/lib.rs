@@ -261,7 +261,7 @@ impl Payment {
             .get(&PaymentData::PaymentAsset(asset.clone()))
             .unwrap_or(false);
 
-        if !is_supported_asset {
+        if is_supported_asset {
             Ok(())
         }else{
             Err(PaymentError::UnsupportedAsset)
