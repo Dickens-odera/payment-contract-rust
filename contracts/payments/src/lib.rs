@@ -55,7 +55,6 @@ pub struct LogWithdraw{
     timestamp: u64
 }
 
-const TOTAL_DEPOSIT: Symbol = symbol_short!("DEPOSIT");
 const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
 
 const MANAGER_ROLE: Symbol = symbol_short!("manager");
@@ -244,7 +243,7 @@ impl Payment {
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         let token_client: TokenClient = token::Client::new(&env, asset);
-        
+
         token_client.transfer(&env.current_contract_address(), user_address.clone(), &user_balance);
 
         LogWithdraw {
