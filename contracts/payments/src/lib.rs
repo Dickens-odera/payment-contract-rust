@@ -15,9 +15,13 @@ use soroban_sdk::{
     vec
 };
 
+use stellar_access::ownable::{self as ownable, Ownable};
+use stellar_macros::only_owner;
+
 #[contracttype]
 pub enum PaymentData {
-    Balance(Address)
+    Balance(Address),
+    Admin(Address)
 }
 
 #[contracterror]
@@ -25,6 +29,12 @@ pub enum PaymentError {
     InvalidAmount = 1,
     InvalidAssetAddress = 2,
     InvalidUserAddress = 3,
+}
+
+#[contracterror]
+pub enum PermissionError{
+    IsAlreadyActive = 1,
+    IsAlreadyPaused = 2
 }
 
 #[contracterror]
@@ -59,6 +69,8 @@ pub struct LogWithdraw{
 const TOTAL_DEPOSIT: Symbol = symbol_short!("DEPOSIT");
 const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
 
+const IS_ACTIVE: Symbol = symbol_short!("IS_ACTIVE");
+
 const MAX_EXTENSION_TTL: u32 = 518_400;
 const MIN_EXTENSION_TTL : u32 = 120_960;
 
@@ -67,6 +79,10 @@ pub struct Payment;
 
 #[contractimpl]
 impl Payment {
+    pub fn __constructor(env: &Env, initial_owner: Address){
+        ownable::set_owner(env, &initial_owner);
+    }
+
     pub fn deposit(env: Env, amount: i128, user_address: Address, /*asset: Address*/) -> Result<(i128,u64), PaymentError> {
         user_address.require_auth(); //ensure that the user owns this address
 
@@ -202,8 +218,20 @@ impl Payment {
 
     }
 
-    pub fn emergency_pause(/*env: Env*/){
+    #[only_owner] //TODO use open zeppelling contracts pausable macros here
+    pub fn emergency_pause(env: Env, /*address: Address*/) -> Result<bool, PermissionError>{
+        //enforce admin permissions | roles
+        //check if paused & throw 
+        let mut is_active: bool = env.storage().instance().get(&IS_ACTIVE).unwrap_or(false);
+        if !is_active {
+            return Err(PermissionError::IsAlreadyPaused);
+        }
 
+        is_active = false;
+
+        env.storage().instance().set(&IS_ACTIVE, &is_active);
+
+        Ok(true)
     }
 
     pub fn un_pause(/*env: Env*/){
