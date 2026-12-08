@@ -22,16 +22,10 @@ pub enum PaymentData {
 pub enum PaymentError {
     InvalidAmount = 1,
     UnsupportedAsset = 2,
-    InvalidUserAddress = 3,
-    ArithmeticOverflow = 4
-}
-
-#[contracterror]
-pub enum WithdrawalError {
-    NoDeposit = 1,
-    InvalidAmount = 2,
-    AmountExceedsBalance  = 3,
-    ArithmeticUnderflow = 4
+    NoDeposit = 3,
+    AmountExceedsBalance = 4,
+    ArithmeticOverflow = 5,
+    ArithmeticUnderflow = 6,
 }
 
 #[contractevent]
@@ -171,12 +165,12 @@ impl Payment {
         user_address: Address, 
         /*recipient: Address*/ 
         asset: Address
-    ) -> Result<bool, WithdrawalError>{
+    ) -> Result<bool, PaymentError>{
         user_address.require_auth();
         Self::ensure_asset_is_supported(&env, &asset);
 
         if amount <= 0 {
-            return Err(WithdrawalError::InvalidAmount);
+            return Err(PaymentError::InvalidAmount);
         }
 
         let timestamp: u64 = env.ledger().timestamp();
@@ -188,11 +182,11 @@ impl Payment {
         let total_deposit_balance: i128 = env.storage().instance().get(&asset_balance_key).unwrap_or(0);
 
         if amount > current_user_balance {
-            return Err(WithdrawalError::AmountExceedsBalance);
+            return Err(PaymentError::AmountExceedsBalance);
         }
 
-        let new_user_balance: i128 = current_user_balance.checked_sub(amount).ok_or(WithdrawalError::ArithmeticUnderflow)?;
-        let new_asset_balance: i128 = total_deposit_balance.checked_sub(amount).ok_or(WithdrawalError::ArithmeticUnderflow)?;
+        let new_user_balance: i128 = current_user_balance.checked_sub(amount).ok_or(PaymentError::ArithmeticUnderflow)?;
+        let new_asset_balance: i128 = total_deposit_balance.checked_sub(amount).ok_or(PaymentError::ArithmeticUnderflow)?;
         
         env.storage().instance().set(&asset_balance_key, &new_asset_balance);
         env.storage().persistent().set(&user_balance_key, &new_user_balance);
@@ -215,7 +209,7 @@ impl Payment {
     }
 
     #[when_not_paused]
-    pub fn withdraw_all(env: Env, user_address: Address, asset: &Address) -> Result<bool, WithdrawalError>{
+    pub fn withdraw_all(env: Env, user_address: Address, asset: &Address) -> Result<bool, PaymentError>{
         user_address.require_auth();
         Self::ensure_asset_is_supported(&env, asset);
 
@@ -224,7 +218,7 @@ impl Payment {
 
         let user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0);
         if user_balance == 0 {
-            return Err(WithdrawalError::AmountExceedsBalance);
+            return Err(PaymentError::AmountExceedsBalance);
         }
 
         let timestamp: u64 = env.ledger().timestamp();
@@ -237,7 +231,7 @@ impl Payment {
 
         let new_asset_balance: i128 = total_deposit
             .checked_sub(user_balance)
-            .ok_or(WithdrawalError::ArithmeticUnderflow)?;
+            .ok_or(PaymentError::ArithmeticUnderflow)?;
 
         env.storage().instance().set(&asset_balance_key, &new_asset_balance);
 
