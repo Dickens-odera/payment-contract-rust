@@ -1,22 +1,19 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, 
-    contractimpl, 
-    contracterror,
-    Address, 
-    Env, 
-    String, 
-    Symbol, 
-    Vec,
-    symbol_short, 
-    vec
+    Address, Env, String, Symbol, Vec, contract, contracterror, contractimpl, contracttype, symbol_short, vec
 };
+
+#[contracttype]
+pub enum PaymentData {
+    Balance(Address)
+}
 
 #[contracterror]
 pub enum PaymentError {
     InvalidAmount = 1,
-    InvalidAssetAddress = 2
+    InvalidAssetAddress = 2,
+    InvalidUserAddress = 3,
 }
 
 #[contracterror]
@@ -34,8 +31,8 @@ pub struct Payment;
 
 #[contractimpl]
 impl Payment {
-    pub fn deposit(env: Env, amount: u64, user_address: Address, /*asset: Address*/) -> Result<(u64,u64), PaymentError> {
-        user_address.require_auth();
+    pub fn deposit(env: Env, amount: i128, user_address: Address, /*asset: Address*/) -> Result<(i128,u64), PaymentError> {
+        user_address.require_auth(); //ensure that the user owns this address
 
         if amount <= 0 {
             return Err(PaymentError::InvalidAmount);
@@ -48,15 +45,25 @@ impl Payment {
         //can we make this an authenticated request?
         //which asset are we depositing: USDC or XLM?
         //can we strictly enforce the assets expected to be deposited?
-        //can I give these custom errors some strign value within the enum to make it human readable?
-        //record the user's new balance
+        //can I give these custom errors some string value within the enum to make it human readable?
+        //record the user's new balance in a map
         let last_deposit_timestamp: u64 = env.ledger().timestamp();
-        let mut deposit : u64 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
+        let key:PaymentData = PaymentData::Balance(user_address);
 
+        let current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0); //use persistent for user specific state
+        let new_user_balance: i128 = current_user_balance + amount;
+
+        let mut deposit : i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
         deposit += amount;
 
         env.storage().instance().set(&TOTAL_DEPOSIT, &deposit);
+        env.storage().persistent().set(&key, &new_user_balance); 
+
         env.storage().instance().set(&LAST_DEPOSIT_TIMESTAMP, &last_deposit_timestamp);
+
+        // Extend TTL (Time-To-Live) so the user's balance isn't archived
+        // Extends to 30 days (~518,400 ledgers) if remaining TTL drops below ~7 
+        env.storage().persistent().extend_ttl(&key, 120_960, 518_400);                                                                                                                                                                              
 
         Ok((deposit, last_deposit_timestamp))
     }
@@ -66,16 +73,14 @@ impl Payment {
         deposit
     }
 
-    pub fn get_user_deposit(env: Env, address: Address) -> Result<i128, PaymentError> {
-        if !address.exists() {
-            return Err(PaymentError::InvalidAssetAddress);
-        }
+    pub fn get_user_deposit(env: Env, address: Address) -> i128 {
+        address.require_auth();
 
+        let key: PaymentData = PaymentData::Balance(address);
 
+        let user_deposit: i128 = env.storage().persistent().get(&key).unwrap_or(0);
 
-        let deposit: i128 = env.storage().persistent().get(&TOTAL_DEPOSIT).unwrap_or(0);
-
-        Ok(10)
+        user_deposit
     }
 
     pub fn get_last_deposit_timestamp(env: Env) -> u64{
