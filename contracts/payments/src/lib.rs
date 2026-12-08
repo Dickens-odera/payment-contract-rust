@@ -17,8 +17,9 @@ use soroban_sdk::{
 
 use stellar_access::ownable::{self as ownable, Ownable};
 use stellar_access::access_control::{self as access_control, AccessControl};
+use stellar_contract_utils::pausable::{self as pausable, Pausable};
 
-use stellar_macros::{only_owner, only_role, only_admin};
+use stellar_macros::{only_owner, only_role, only_admin, when_not_paused, when_paused};
 
 #[contracttype]
 pub enum PaymentData {
@@ -90,6 +91,7 @@ impl Payment {
         access_control::grant_role_no_auth(env, &manager, &MANAGER_ROLE, &initial_owner);
     }
 
+    #[when_not_paused]
     pub fn deposit(env: Env, amount: i128, user_address: Address, /*asset: Address*/) -> Result<(i128,u64), PaymentError> {
         user_address.require_auth(); //ensure that the user owns this address
 
@@ -135,11 +137,13 @@ impl Payment {
         Ok((total_deposit, last_deposit_timestamp))
     }
 
+    #[when_not_paused]
     pub fn get_total_deposit(env: Env) -> u64 {
         let deposit: u64 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
         deposit
     }
 
+    #[when_not_paused]
     pub fn get_user_deposit(env: Env, address: Address) -> i128 {
         address.require_auth();
 
@@ -150,11 +154,13 @@ impl Payment {
         user_deposit
     }
 
+    #[when_not_paused]
     pub fn get_last_deposit_timestamp(env: Env) -> u64{
         let last_deposit_timestamp: u64 = env.storage().instance().get(&LAST_DEPOSIT_TIMESTAMP).unwrap_or(0);
         last_deposit_timestamp
     }
 
+    #[when_not_paused]
     pub fn withdraw(env: Env, amount: i128, user_address: Address, /*recipient: Address*/) -> Result<bool, WithdrawalError>{
         user_address.require_auth();
 
@@ -199,6 +205,7 @@ impl Payment {
         //use mappings to check the user's deposits
     }
 
+    #[when_not_paused]
     pub fn withdraw_all(env: Env, user_address: Address) -> Result<bool, WithdrawalError>{
         user_address.require_auth();
 
