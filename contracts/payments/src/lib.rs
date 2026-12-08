@@ -50,6 +50,8 @@ pub struct LogWithdraw{
     #[topic]
     caller: Address,
     recipient: Address,
+    #[topic]
+    asset_address: Address,
     amount: i128,
     #[topic]
     timestamp: u64
@@ -137,7 +139,7 @@ impl Payment {
             timestamp
         }.publish(&env);                                                                                                                                                                           
 
-        Ok((total_deposit, timestamp))
+        Ok((new_deposit_total, timestamp))
     }
 
     pub fn get_total_deposit_by_asset(env: Env, asset: &Address) -> i128{
@@ -204,6 +206,7 @@ impl Payment {
         LogWithdraw{
             caller: user_address.clone(),
             recipient: user_address,
+            asset_address: asset,
             amount,
             timestamp
         }.publish(&env);
@@ -249,6 +252,7 @@ impl Payment {
         LogWithdraw {
             caller: user_address.clone(),
             recipient: user_address,
+            asset_address: asset.clone(),
             amount: user_balance,
             timestamp
         }.publish(&env);
