@@ -135,11 +135,16 @@ impl Payment {
         Ok((total_deposit, timestamp))
     }
 
-    // pub fn get_total_deposit(env: Env, asset: Address) -> i128 {
-    //     let deposit_by_as
-    // }
+    pub fn get_total_deposit_by_asset(env: Env, asset: &Address) -> i128{
+        Self::ensure_asset_is_supported(&env, asset);
+        let key: PaymentData = PaymentData::TotalDeposit(asset.clone());
+
+        let asset_balance: i128 = env.storage().instance().get(&key).unwrap_or(0);
+        asset_balance
+    }
 
     pub fn get_user_asset_balance(env: Env, address: Address, asset: Address) -> i128 {
+        Self::ensure_asset_is_supported(&env, &asset);
         let key: PaymentData = PaymentData::Balance(address, asset);
 
         let user_deposit: i128 = env.storage().persistent().get(&key).unwrap_or(0);
@@ -161,6 +166,7 @@ impl Payment {
         asset: Address
     ) -> Result<bool, WithdrawalError>{
         user_address.require_auth();
+        Self::ensure_asset_is_supported(&env, &asset);
 
         if amount <= 0 {
             return Err(WithdrawalError::InvalidAmount);
