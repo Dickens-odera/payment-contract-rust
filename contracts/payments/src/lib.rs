@@ -26,6 +26,9 @@ pub enum WithdrawalError {
 const TOTAL_DEPOSIT: Symbol = symbol_short!("DEPOSIT");
 const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
 
+const MAX_EXTENSION_TTL: u32 = 518_400;
+const MIN_EXTENSION_TTL : u32 = 120_960;
+
 #[contract]
 pub struct Payment;
 
@@ -63,7 +66,7 @@ impl Payment {
 
         // Extend TTL (Time-To-Live) so the user's balance isn't archived
         // Extends to 30 days (~518,400 ledgers) if remaining TTL drops below ~7 
-        env.storage().persistent().extend_ttl(&key, 120_960, 518_400);                                                                                                                                                                              
+        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);                                                                                                                                                                              
 
         Ok((deposit, last_deposit_timestamp))
     }
