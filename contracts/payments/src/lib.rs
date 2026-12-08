@@ -158,7 +158,6 @@ impl Payment {
         last_deposit_timestamp
     }
 
-    #[when_not_paused]
     pub fn withdraw(
         env: Env, 
         amount: i128, 
@@ -208,7 +207,6 @@ impl Payment {
         Ok(true)
     }
 
-    #[when_not_paused]
     pub fn withdraw_all(env: Env, user_address: Address, asset: &Address) -> Result<bool, PaymentError>{
         user_address.require_auth();
         Self::ensure_asset_is_supported(&env, asset)?;
