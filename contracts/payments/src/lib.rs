@@ -1,7 +1,18 @@
 #![no_std]
 
 use soroban_sdk::{
-    Address, Env, String, Symbol, Vec, contract, contracterror, contractimpl, contracttype, symbol_short, vec
+    Address, 
+    Env, 
+    String, 
+    Symbol, 
+    Vec, 
+    contract, 
+    contracterror, 
+    contractimpl, 
+    contracttype, 
+    contractevent,
+    symbol_short, 
+    vec
 };
 
 #[contracttype]
@@ -21,6 +32,19 @@ pub enum WithdrawalError {
     NoDeposit = 1,
     InvalidAmount = 2,
     WithdrawalLimitReached = 3
+}
+
+#[contractevent]
+pub struct LogDeposit {
+    #[topic]
+    pub user_address: Address,
+    /*token_address: Address, */
+    #[topic]
+    pub amount: i128,
+    pub user_balance: i128,
+    pub total_deposits: i128,
+    #[topic]
+    pub timestamp: u64,
 }
 
 const TOTAL_DEPOSIT: Symbol = symbol_short!("DEPOSIT");
@@ -51,24 +75,32 @@ impl Payment {
         //can I give these custom errors some string value within the enum to make it human readable?
         //record the user's new balance in a map
         let last_deposit_timestamp: u64 = env.ledger().timestamp();
-        let key:PaymentData = PaymentData::Balance(user_address);
+        let key:PaymentData = PaymentData::Balance(user_address.clone());
 
         let current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0); //use persistent for user specific state
         let new_user_balance: i128 = current_user_balance + amount;
 
-        let mut deposit : i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
-        deposit += amount;
+        let mut total_deposit : i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
+        total_deposit += amount;
 
-        env.storage().instance().set(&TOTAL_DEPOSIT, &deposit);
+        env.storage().instance().set(&TOTAL_DEPOSIT, &total_deposit);
         env.storage().persistent().set(&key, &new_user_balance); 
 
         env.storage().instance().set(&LAST_DEPOSIT_TIMESTAMP, &last_deposit_timestamp);
 
         // Extend TTL (Time-To-Live) so the user's balance isn't archived
         // Extends to 30 days (~518,400 ledgers) if remaining TTL drops below ~7 
-        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);                                                                                                                                                                              
+        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
-        Ok((deposit, last_deposit_timestamp))
+        LogDeposit {
+            user_address,
+            amount,
+            user_balance: new_user_balance,
+            total_deposits: total_deposit,
+            timestamp: last_deposit_timestamp
+        }.publish(&env);                                                                                                                                                                           
+
+        Ok((total_deposit, last_deposit_timestamp))
     }
 
     pub fn get_total_deposit(env: Env) -> u64 {
