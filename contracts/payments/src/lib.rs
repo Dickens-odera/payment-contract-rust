@@ -31,7 +31,7 @@ pub enum PaymentError {
 pub enum WithdrawalError {
     NoDeposit = 1,
     InvalidAmount = 2,
-    WithdrawalLimitReached = 3
+    AmountExceedsBalance  = 3
 }
 
 #[contractevent]
@@ -39,12 +39,20 @@ pub struct LogDeposit {
     #[topic]
     pub user_address: Address,
     /*token_address: Address, */
-    #[topic]
     pub amount: i128,
     pub user_balance: i128,
     pub total_deposits: i128,
     #[topic]
     pub timestamp: u64,
+}
+
+#[contractevent]
+pub struct LogWithdraw{
+    #[topic]
+    user_address: Address,
+    amount: i128,
+    #[topic]
+    timestamp: u64
 }
 
 const TOTAL_DEPOSIT: Symbol = symbol_short!("DEPOSIT");
@@ -123,14 +131,40 @@ impl Payment {
         last_deposit_timestamp
     }
 
-    pub fn withdraw(env: Env, amount: u64, /*recipient: Address*/) -> Result<u64, WithdrawalError>{
+    pub fn withdraw(env: Env, amount: i128, user_address: Address, /*recipient: Address*/) -> Result<bool, WithdrawalError>{
+        user_address.require_auth();
+
         if amount <= 0 {
             return Err(WithdrawalError::InvalidAmount);
         }
 
+        let key: PaymentData = PaymentData::Balance(user_address.clone());
+
+        let current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        let mut total_deposit_balance: i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
+        
         let timestamp: u64 = env.ledger().timestamp();
 
-        Ok(timestamp)
+        if amount > current_user_balance {
+            return Err(WithdrawalError::AmountExceedsBalance);
+        }
+
+        let new_user_balance: i128 = current_user_balance - amount;
+        
+        total_deposit_balance -= amount;
+
+        env.storage().instance().set(&TOTAL_DEPOSIT, &total_deposit_balance);
+        env.storage().persistent().set(&key, &new_user_balance);
+
+        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
+        LogWithdraw{
+            user_address,
+            amount,
+            timestamp
+        }.publish(&env);
+
+        Ok(true)
 
         //transfer the specified amount to the user
         //check if indeed this user address has deposited
