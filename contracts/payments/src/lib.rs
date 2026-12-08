@@ -82,7 +82,7 @@ impl Payment {
     #[when_not_paused]
     pub fn deposit(env: Env, amount: i128, user_address: Address, asset: Address) -> Result<(i128,u64), PaymentError> {
         user_address.require_auth(); //ensure that the user owns this address
-        Self::ensure_asset_is_supported(&env, &asset);
+        Self::ensure_asset_is_supported(&env, &asset)?;
 
         if amount <= 0 {
             return Err(PaymentError::InvalidAmount);
@@ -136,21 +136,21 @@ impl Payment {
         Ok((new_deposit_total, timestamp))
     }
 
-    pub fn get_total_deposit_by_asset(env: Env, asset: &Address) -> i128{
-        Self::ensure_asset_is_supported(&env, asset);
+    pub fn get_total_deposit_by_asset(env: Env, asset: &Address) -> Result<i128, PaymentError>{
+        Self::ensure_asset_is_supported(&env, asset)?;
         let key: PaymentData = PaymentData::TotalDeposit(asset.clone());
 
         let asset_balance: i128 = env.storage().instance().get(&key).unwrap_or(0);
-        asset_balance
+        Ok(asset_balance)
     }
 
-    pub fn get_user_asset_balance(env: Env, address: Address, asset: Address) -> i128 {
-        Self::ensure_asset_is_supported(&env, &asset);
+    pub fn get_user_asset_balance(env: Env, address: Address, asset: Address) -> Result<i128, PaymentError> {
+        Self::ensure_asset_is_supported(&env, &asset)?;
         let key: PaymentData = PaymentData::Balance(address, asset);
 
         let user_deposit: i128 = env.storage().persistent().get(&key).unwrap_or(0);
 
-        user_deposit
+        Ok(user_deposit)
     }
 
     pub fn get_last_deposit_timestamp(env: Env) -> u64{
@@ -167,7 +167,7 @@ impl Payment {
         asset: Address
     ) -> Result<bool, PaymentError>{
         user_address.require_auth();
-        Self::ensure_asset_is_supported(&env, &asset);
+        Self::ensure_asset_is_supported(&env, &asset)?;
 
         if amount <= 0 {
             return Err(PaymentError::InvalidAmount);
@@ -211,7 +211,7 @@ impl Payment {
     #[when_not_paused]
     pub fn withdraw_all(env: Env, user_address: Address, asset: &Address) -> Result<bool, PaymentError>{
         user_address.require_auth();
-        Self::ensure_asset_is_supported(&env, asset);
+        Self::ensure_asset_is_supported(&env, asset)?;
 
         let user_balance_key: PaymentData = PaymentData::Balance(user_address.clone(), asset.clone());
         let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset.clone());
@@ -254,7 +254,7 @@ impl Payment {
         Ok(true)
     }
 
-    fn ensure_asset_is_supported(env: &Env, asset: &Address) {
+    fn ensure_asset_is_supported(env: &Env, asset: &Address) -> Result<(), PaymentError>{
         let is_supported_asset: bool = env
             .storage()
             .instance()
@@ -262,7 +262,9 @@ impl Payment {
             .unwrap_or(false);
 
         if !is_supported_asset {
-            panic_with_error!(env, PaymentError::UnsupportedAsset);
+            Ok(())
+        }else{
+            Err(PaymentError::UnsupportedAsset)
         }
     }
 
