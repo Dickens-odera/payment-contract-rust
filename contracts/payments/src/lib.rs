@@ -178,25 +178,29 @@ impl Payment {
             return Err(WithdrawalError::InvalidAmount);
         }
 
-        let key: PaymentData = PaymentData::Balance(user_address.clone(), asset);
-
-        let mut current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
-        let mut total_deposit_balance: i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
-        
         let timestamp: u64 = env.ledger().timestamp();
+
+        let user_balance_key: PaymentData = PaymentData::Balance(user_address.clone(), asset.clone());
+        let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset.clone());
+
+        let current_user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0);
+        let total_deposit_balance: i128 = env.storage().instance().get(&asset_balance_key).unwrap_or(0);
 
         if amount > current_user_balance {
             return Err(WithdrawalError::AmountExceedsBalance);
         }
 
-        current_user_balance -= amount;
+        let new_user_balance: i128 = current_user_balance.checked_sub(amount).ok_or(WithdrawalError::ArithmeticUnderflow)?;
+        let new_asset_balance: i128 = total_deposit_balance.checked_sub(amount).ok_or(WithdrawalError::ArithmeticUnderflow)?;
         
-        total_deposit_balance -= amount;
+        env.storage().instance().set(&asset_balance_key, &new_asset_balance);
+        env.storage().persistent().set(&user_balance_key, &new_user_balance);
 
-        env.storage().instance().set(&TOTAL_DEPOSIT, &total_deposit_balance);
-        env.storage().persistent().set(&key, &current_user_balance);
+        env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
-        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        let token_client: TokenClient = token::Client::new(&env, &asset);
+
+        token_client.transfer(&env.current_contract_address(), &user_address, &amount);
 
         LogWithdraw{
             caller: user_address.clone(),
@@ -206,18 +210,12 @@ impl Payment {
         }.publish(&env);
 
         Ok(true)
-
-        //transfer the specified amount to the user
-        //check if indeed this user address has deposited
-        //check if the user has any withdrawable balance
-        //use custom errors with human readable messages
-        //check what to return
-        //use mappings to check the user's deposits
     }
 
     #[when_not_paused]
     pub fn withdraw_all(env: Env, user_address: Address, asset: &Address) -> Result<bool, WithdrawalError>{
         user_address.require_auth();
+        Self::ensure_asset_is_supported(&env, asset);
 
         let user_balance_key: PaymentData = PaymentData::Balance(user_address.clone(), asset.clone());
         let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset.clone());
@@ -228,9 +226,6 @@ impl Payment {
         }
 
         let timestamp: u64 = env.ledger().timestamp();
-
-        let token_client: TokenClient = token::Client::new(&env, asset);
-        token_client.transfer(&env.current_contract_address(), user_address.clone(), &user_balance);
 
         let total_deposit: i128 = env
             .storage()
@@ -247,6 +242,10 @@ impl Payment {
         env.storage().persistent().set(&user_balance_key, &0_i128);
 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
+        let token_client: TokenClient = token::Client::new(&env, asset);
+        
+        token_client.transfer(&env.current_contract_address(), user_address.clone(), &user_balance);
 
         LogWithdraw {
             caller: user_address.clone(),
