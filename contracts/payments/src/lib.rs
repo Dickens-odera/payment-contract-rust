@@ -1,18 +1,8 @@
 #![no_std]
 
+use soroban_sdk::token::TokenClient;
 use soroban_sdk::{
-    Address, 
-    Env, 
-    String, 
-    Symbol, 
-    Vec, 
-    contract, 
-    contracterror, 
-    contractimpl, 
-    contracttype, 
-    contractevent,
-    symbol_short, 
-    vec
+    Address, Env, String, Symbol, Vec, contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, token, vec
 };
 
 use stellar_access::ownable::{self as ownable, Ownable};
@@ -23,21 +13,17 @@ use stellar_macros::{only_owner, only_role, only_admin, when_not_paused, when_pa
 
 #[contracttype]
 pub enum PaymentData {
-    Balance(Address),
-    Admin(Address)
+    Balance(Address, Address), // (user_address, asset_address) -> i128
+    PaymentAsset(Address), // (asset_address) -> bool    
+    TotalDeposit(Address) //(asset_address) -> i128
 }
 
 #[contracterror]
 pub enum PaymentError {
     InvalidAmount = 1,
-    InvalidAssetAddress = 2,
+    UnsupportedAsset = 2,
     InvalidUserAddress = 3,
-}
-
-#[contracterror]
-pub enum PermissionError{
-    IsAlreadyActive = 1,
-    IsAlreadyPaused = 2
+    ArithmeticOverflow = 4
 }
 
 #[contracterror]
@@ -51,10 +37,9 @@ pub enum WithdrawalError {
 pub struct LogDeposit {
     #[topic]
     pub user_address: Address,
-    /*token_address: Address, */
+    #[topic]
+    pub asset_address: Address, 
     pub amount: i128,
-    pub new_user_balance: i128,
-    pub total_deposits: i128,
     #[topic]
     pub timestamp: u64,
 }
@@ -82,16 +67,26 @@ pub struct Payment;
 
 #[contractimpl]
 impl Payment {
-    pub fn __constructor(env: &Env, initial_owner: Address, manager: Address){
+    pub fn __constructor(
+        env: &Env, 
+        initial_owner: Address, 
+        manager: Address,
+        usdc: Address,
+        xlm: Address
+    ){
         ownable::set_owner(env, &initial_owner);
         access_control::set_admin(env, &initial_owner);
 
         access_control::grant_role_no_auth(env, &manager, &MANAGER_ROLE, &initial_owner);
+
+        env.storage().instance().set(&PaymentData::PaymentAsset(xlm), &true);
+        env.storage().instance().set(&PaymentData::PaymentAsset(usdc), &true);
     }
 
     #[when_not_paused]
-    pub fn deposit(env: Env, amount: i128, user_address: Address, /*asset: Address*/) -> Result<(i128,u64), PaymentError> {
+    pub fn deposit(env: Env, amount: i128, user_address: Address, asset: Address) -> Result<(i128,u64), PaymentError> {
         user_address.require_auth(); //ensure that the user owns this address
+        Self::ensure_asset_is_supported(&env, &asset);
 
         if amount <= 0 {
             return Err(PaymentError::InvalidAmount);
@@ -106,43 +101,46 @@ impl Payment {
         //can we strictly enforce the assets expected to be deposited?
         //can I give these custom errors some string value within the enum to make it human readable?
         //record the user's new balance in a map
-        let last_deposit_timestamp: u64 = env.ledger().timestamp();
-        let key:PaymentData = PaymentData::Balance(user_address.clone());
+        let timestamp: u64 = env.ledger().timestamp();
 
-        let current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0); //use persistent for user specific state
-        let new_user_balance: i128 = current_user_balance + amount;
+        let token_client: TokenClient = token::Client::new(&env, &asset);
 
-        let mut total_deposit : i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
-        total_deposit += amount;
+        token_client.transfer(&user_address, &env.current_contract_address(), &amount);
 
-        env.storage().instance().set(&TOTAL_DEPOSIT, &total_deposit);
-        env.storage().persistent().set(&key, &new_user_balance); 
+        let user_balance_key:PaymentData = PaymentData::Balance(user_address.clone(), asset.clone());
+        let asset_balance_key:PaymentData = PaymentData::TotalDeposit(asset.clone());
 
-        env.storage().instance().set(&LAST_DEPOSIT_TIMESTAMP, &last_deposit_timestamp);
+        let current_user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0); //use persistent for user specific state
+        let new_user_balance: i128 = current_user_balance.checked_add(amount).ok_or(PaymentError::ArithmeticOverflow)?;
+
+        let total_deposit : i128 = env.storage().instance().get(&asset_balance_key).unwrap_or(0);
+        let new_deposit_total: i128 = total_deposit.checked_add(amount).ok_or(PaymentError::ArithmeticOverflow)?;
+
+        env.storage().instance().set(&asset_balance_key, &new_deposit_total);
+        env.storage().persistent().set(&user_balance_key, &new_user_balance); 
+
+        env.storage().instance().set(&LAST_DEPOSIT_TIMESTAMP, &timestamp);
 
         // Extend TTL (Time-To-Live) so the user's balance isn't archived
         // Extends to 30 days (~518,400 ledgers) if remaining TTL drops below ~7 
-        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         LogDeposit {
             user_address,
+            asset_address: asset,
             amount,
-            new_user_balance,
-            total_deposits: total_deposit,
-            timestamp: last_deposit_timestamp
+            timestamp
         }.publish(&env);                                                                                                                                                                           
 
-        Ok((total_deposit, last_deposit_timestamp))
+        Ok((total_deposit, timestamp))
     }
 
-    pub fn get_total_deposit(env: Env) -> i128 {
-        env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0)
-    }
+    // pub fn get_total_deposit(env: Env, asset: Address) -> i128 {
+    //     let deposit_by_as
+    // }
 
-    pub fn get_user_deposit(env: Env, address: Address) -> i128 {
-        address.require_auth();
-
-        let key: PaymentData = PaymentData::Balance(address);
+    pub fn get_user_asset_balance(env: Env, address: Address, asset: Address) -> i128 {
+        let key: PaymentData = PaymentData::Balance(address, asset);
 
         let user_deposit: i128 = env.storage().persistent().get(&key).unwrap_or(0);
 
@@ -155,14 +153,20 @@ impl Payment {
     }
 
     #[when_not_paused]
-    pub fn withdraw(env: Env, amount: i128, user_address: Address, /*recipient: Address*/) -> Result<bool, WithdrawalError>{
+    pub fn withdraw(
+        env: Env, 
+        amount: i128, 
+        user_address: Address, 
+        /*recipient: Address*/ 
+        asset: Address
+    ) -> Result<bool, WithdrawalError>{
         user_address.require_auth();
 
         if amount <= 0 {
             return Err(WithdrawalError::InvalidAmount);
         }
 
-        let key: PaymentData = PaymentData::Balance(user_address.clone());
+        let key: PaymentData = PaymentData::Balance(user_address.clone(), asset);
 
         let mut current_user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
         let mut total_deposit_balance: i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
@@ -200,10 +204,10 @@ impl Payment {
     }
 
     #[when_not_paused]
-    pub fn withdraw_all(env: Env, user_address: Address) -> Result<bool, WithdrawalError>{
+    pub fn withdraw_all(env: Env, user_address: Address, asset: Address) -> Result<bool, WithdrawalError>{
         user_address.require_auth();
 
-        let key: PaymentData = PaymentData::Balance(user_address.clone());
+        let key: PaymentData = PaymentData::Balance(user_address.clone(), asset);
         let timestamp: u64 = env.ledger().timestamp();
 
         let user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
@@ -221,7 +225,6 @@ impl Payment {
 
         env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
-
         LogWithdraw {
             caller: user_address.clone(),
             recipient: user_address,
@@ -230,6 +233,18 @@ impl Payment {
         }.publish(&env);
 
         Ok(true)
+    }
+
+    fn ensure_asset_is_supported(env: &Env, asset: &Address) {
+        let is_supported_asset: bool = env
+            .storage()
+            .instance()
+            .get(&PaymentData::PaymentAsset(asset.clone()))
+            .unwrap_or(false);
+
+        if !is_supported_asset {
+            panic_with_error!(env, PaymentError::UnsupportedAsset);
+        }
     }
 
     pub fn get_payment_id(/*env: Env, payment_id: u64*/){
