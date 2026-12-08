@@ -16,7 +16,9 @@ use soroban_sdk::{
 };
 
 use stellar_access::ownable::{self as ownable, Ownable};
-use stellar_macros::only_owner;
+use stellar_access::access_control::{self as access_control, AccessControl};
+
+use stellar_macros::{only_owner, only_role, only_admin};
 
 #[contracttype]
 pub enum PaymentData {
@@ -71,6 +73,8 @@ const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
 
 const IS_ACTIVE: Symbol = symbol_short!("IS_ACTIVE");
 
+const MANAGER_ROLE: Symbol = symbol_short!("manager");
+
 const MAX_EXTENSION_TTL: u32 = 518_400;
 const MIN_EXTENSION_TTL : u32 = 120_960;
 
@@ -79,8 +83,11 @@ pub struct Payment;
 
 #[contractimpl]
 impl Payment {
-    pub fn __constructor(env: &Env, initial_owner: Address){
+    pub fn __constructor(env: &Env, initial_owner: Address, manager: Address){
         ownable::set_owner(env, &initial_owner);
+        access_control::set_admin(env, &initial_owner);
+
+        access_control::grant_role_no_auth(env, &manager, &MANAGER_ROLE, &initial_owner);
     }
 
     pub fn deposit(env: Env, amount: i128, user_address: Address, /*asset: Address*/) -> Result<(i128,u64), PaymentError> {
@@ -215,10 +222,9 @@ impl Payment {
         }.publish(&env);
 
         Ok(true)
-
     }
 
-    #[only_owner] //TODO use open zeppelling contracts pausable macros here
+    #[only_admin] //TODO use open zeppelling contracts pausable macros here
     pub fn emergency_pause(env: Env, /*address: Address*/) -> Result<bool, PermissionError>{
         //enforce admin permissions | roles
         //check if paused & throw 
@@ -250,5 +256,11 @@ impl Payment {
         vec![&env, String::from_str(&env, "Hello"), to]
     }
 }
+
+#[contractimpl(contracttrait)]
+impl Ownable for Payment {}
+
+#[contractimpl(contracttrait)]
+impl AccessControl for Payment {}
 
 mod test;
