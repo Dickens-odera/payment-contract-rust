@@ -74,7 +74,7 @@ const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
 
 const MANAGER_ROLE: Symbol = symbol_short!("manager");
 
-const MAX_EXTENSION_TTL: u32 = 518_400;
+const MAX_EXTENSION_TTL: u32 = 518_400; //30 days
 const MIN_EXTENSION_TTL : u32 = 120_960;
 
 #[contract]
@@ -135,9 +135,8 @@ impl Payment {
         Ok((total_deposit, last_deposit_timestamp))
     }
 
-    pub fn get_total_deposit(env: Env) -> u64 {
-        let deposit: u64 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
-        deposit
+    pub fn get_total_deposit(env: Env) -> i128 {
+        env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0)
     }
 
     pub fn get_user_deposit(env: Env, address: Address) -> i128 {
@@ -207,14 +206,21 @@ impl Payment {
         let key: PaymentData = PaymentData::Balance(user_address.clone());
         let timestamp: u64 = env.ledger().timestamp();
 
-        let mut user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        let user_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
         if user_balance == 0 {
             return Err(WithdrawalError::AmountExceedsBalance);
         }
 
-        user_balance  = 0;
+        let mut total_deposit: i128 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
 
-        env.storage().persistent().set(&key, &user_balance);
+        total_deposit -= user_balance;
+
+        env.storage().instance().set(&TOTAL_DEPOSIT, &total_deposit);
+
+        env.storage().persistent().set(&key, &0_i128);
+
+        env.storage().persistent().extend_ttl(&key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
 
         LogWithdraw {
             caller: user_address.clone(),
