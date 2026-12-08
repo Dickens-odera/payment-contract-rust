@@ -72,8 +72,6 @@ pub struct LogWithdraw{
 const TOTAL_DEPOSIT: Symbol = symbol_short!("DEPOSIT");
 const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
 
-const IS_ACTIVE: Symbol = symbol_short!("IS_ACTIVE");
-
 const MANAGER_ROLE: Symbol = symbol_short!("manager");
 
 const MAX_EXTENSION_TTL: u32 = 518_400;
@@ -137,13 +135,11 @@ impl Payment {
         Ok((total_deposit, last_deposit_timestamp))
     }
 
-    #[when_not_paused]
     pub fn get_total_deposit(env: Env) -> u64 {
         let deposit: u64 = env.storage().instance().get(&TOTAL_DEPOSIT).unwrap_or(0);
         deposit
     }
 
-    #[when_not_paused]
     pub fn get_user_deposit(env: Env, address: Address) -> i128 {
         address.require_auth();
 
@@ -154,7 +150,6 @@ impl Payment {
         user_deposit
     }
 
-    #[when_not_paused]
     pub fn get_last_deposit_timestamp(env: Env) -> u64{
         let last_deposit_timestamp: u64 = env.storage().instance().get(&LAST_DEPOSIT_TIMESTAMP).unwrap_or(0);
         last_deposit_timestamp
@@ -231,26 +226,6 @@ impl Payment {
         Ok(true)
     }
 
-    #[only_admin] //TODO use open zeppelling contracts pausable macros here
-    pub fn emergency_pause(env: Env, /*address: Address*/) -> Result<bool, PermissionError>{
-        //enforce admin permissions | roles
-        //check if paused & throw 
-        let mut is_active: bool = env.storage().instance().get(&IS_ACTIVE).unwrap_or(false);
-        if !is_active {
-            return Err(PermissionError::IsAlreadyPaused);
-        }
-
-        is_active = false;
-
-        env.storage().instance().set(&IS_ACTIVE, &is_active);
-
-        Ok(true)
-    }
-
-    pub fn un_pause(/*env: Env*/){
-
-    }
-
     pub fn get_payment_id(/*env: Env, payment_id: u64*/){
         
     }
@@ -261,6 +236,23 @@ impl Payment {
 
     pub fn hello(env: Env, to: String) -> Vec<String> {
         vec![&env, String::from_str(&env, "Hello"), to]
+    }
+}
+
+#[contractimpl]
+impl Pausable for Payment {
+    fn paused(env: &Env) -> bool {
+        pausable::paused(env)
+    }
+
+    #[only_owner]
+    fn pause(env: &Env, _caller: Address) {
+        pausable::pause(env);
+    }
+
+    #[only_owner]
+    fn unpause(env: &Env, _caller: Address){
+        pausable::unpause(env);
     }
 }
 
