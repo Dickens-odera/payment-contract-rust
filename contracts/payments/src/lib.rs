@@ -72,6 +72,15 @@ pub struct LogAssetAdded{
     pub timestamp: u64
 }
 
+#[contractevent]
+pub struct LogAssetDiscontinued{
+    #[topic]
+    caller: Address,
+    #[topic]
+    asset: Address,
+    timestamp: u64
+}
+
 const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
 
 const MANAGER_ROLE: Symbol = symbol_short!("manager");
@@ -348,14 +357,20 @@ impl Payment {
     }
 
     #[only_owner]
-    pub fn discontinue_asset(env: &Env, asset: Address) -> Result<bool, PaymentError>{
+    pub fn discontinue_asset(env: &Env, user_address: Address, asset: Address) -> Result<bool, PaymentError>{
         let is_supported: bool = env.storage().instance().get(&PaymentData::PaymentAsset(asset.clone())).unwrap_or(false);
         if !is_supported{
             return Err(PaymentError::AssetNotActive);
-
         }
-        env.storage().instance().set(&PaymentData::PaymentAsset(asset), &false);
+
+        env.storage().instance().set(&PaymentData::PaymentAsset(asset.clone()), &false);
         env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
+        LogAssetDiscontinued{
+            caller: user_address.clone(),
+            asset: asset,
+            timestamp: env.ledger().timestamp()
+        }.publish(env);
 
         Ok(true)
     }   
