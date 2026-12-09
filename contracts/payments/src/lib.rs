@@ -2,7 +2,8 @@
 
 use soroban_sdk::token::TokenClient;
 use soroban_sdk::{
-    Address, Env, String, Symbol, Vec, contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, token, vec
+    Address, Env, String, Symbol, Vec, contract, contracterror, contractevent, contractimpl, contracttype, 
+    panic_with_error, symbol_short, token, vec, BytesN
 };
 
 use stellar_access::ownable::{self as ownable, Ownable};
@@ -35,20 +36,29 @@ pub struct LogDeposit {
     #[topic]
     pub asset_address: Address, 
     pub amount: i128,
-    #[topic]
     pub timestamp: u64,
 }
 
 #[contractevent]
 pub struct LogWithdraw{
     #[topic]
-    caller: Address,
-    recipient: Address,
+    pub caller: Address,
+    pub recipient: Address,
     #[topic]
-    asset_address: Address,
-    amount: i128,
+    pub asset_address: Address,
+    pub amount: i128,
+    pub timestamp: u64
+}
+
+#[contractevent]
+pub struct LogPay {
     #[topic]
-    timestamp: u64
+    pub caller: Address,
+    #[topic]
+    pub asset_address: Address,
+    pub recipient: Address,
+    pub amount: i128,
+    pub timestamp: u64
 }
 
 const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
@@ -255,6 +265,57 @@ impl Payment {
         Ok(true)
     }
 
+    pub fn pay(
+        env: Env, 
+        user_address: Address, 
+        asset_address: &Address, 
+        recipient: Address, 
+        amount: i128,
+        /*reference: BytesN<32>*/
+    ) ->Result<bool, PaymentError>{
+        user_address.require_auth();
+        Self::ensure_asset_is_supported(&env, asset_address)?;
+
+        if amount <= 0 {
+            return Err(PaymentError::InvalidAmount);
+        }
+
+        let timestamp: u64 = env.ledger().timestamp();
+        let user_balance_key: PaymentData = PaymentData::Balance(user_address.clone(), asset_address.clone());
+        let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset_address.clone());
+
+        let user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0);
+        let asset_balance: i128 = env.storage().instance().get(&asset_balance_key).unwrap_or(0);
+
+        if user_balance == 0 {
+            return Err(PaymentError::AmountExceedsBalance);
+        }
+
+        let new_user_balance: i128 = user_balance.checked_sub(amount).ok_or(PaymentError::ArithmeticUnderflow)?;
+        let new_asset_balance: i128 = asset_balance.checked_sub(amount).ok_or(PaymentError::ArithmeticUnderflow)?;
+
+        env.storage().persistent().set(&user_balance_key, &new_user_balance);
+        env.storage().instance().set(&asset_balance_key, &new_asset_balance);
+
+        env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
+        let token_client: TokenClient = token::Client::new(&env, asset_address);
+
+        token_client.transfer(&env.current_contract_address(), recipient.clone(), &amount);
+
+        LogPay{
+            caller: user_address.clone(),
+            asset_address: asset_address.clone(),
+            recipient: recipient.clone(),
+            amount: amount,
+            timestamp
+        }.publish(&env);
+
+        Ok(true)
+
+    }
+
     fn ensure_asset_is_supported(env: &Env, asset: &Address) -> Result<(), PaymentError>{
         let is_supported_asset: bool = env
             .storage()
@@ -269,7 +330,7 @@ impl Payment {
         }
     }
 
-    pub fn get_payment_id(/*env: Env, payment_id: u64*/){
+    pub fn get_payment_by_id(/*env: Env, payment_id: BytesN<32>*/){
         
     }
 
