@@ -27,6 +27,8 @@ pub enum PaymentError {
     AmountExceedsBalance = 3,
     ArithmeticOverflow = 4,
     ArithmeticUnderflow = 5,
+    AssetAlreadySupported = 6,
+    AssetNotActive= 7
 }
 
 #[contractevent]
@@ -58,6 +60,15 @@ pub struct LogPay {
     pub asset_address: Address,
     pub recipient: Address,
     pub amount: i128,
+    pub timestamp: u64
+}
+
+#[contractevent]
+pub struct LogAssetAdded{
+    #[topic]
+    pub caller: Address,
+    #[topic]
+    pub asset_address: Address,
     pub timestamp: u64
 }
 
@@ -316,6 +327,50 @@ impl Payment {
 
     }
 
+    #[only_owner]
+    pub fn add_supported_asset(env: &Env, user_address: Address, asset: Address) -> Result<bool, PaymentError> {
+        let is_supported: bool = env.storage().instance().get(&PaymentData::PaymentAsset(asset.clone())).unwrap_or(false);
+
+        if is_supported {
+            return Err(PaymentError::AssetAlreadySupported);
+        }
+
+        env.storage().instance().set(&PaymentData::PaymentAsset(asset.clone()), &true);
+
+        LogAssetAdded{
+            caller: user_address.clone(),
+            asset_address: asset,
+            timestamp: env.ledger().timestamp()
+        }.publish(env);
+        
+        Ok(true)
+    }
+
+    #[only_owner]
+    pub fn revoke_asset_support(env: &Env, asset: Address) -> Result<bool, PaymentError>{
+        let is_supported: bool = env.storage().instance().get(&PaymentData::PaymentAsset(asset.clone())).unwrap_or(false);
+        if !is_supported{
+            return Err(PaymentError::AssetNotActive);
+
+        }
+        env.storage().instance().set(&PaymentData::PaymentAsset(asset), &false);
+        Ok(true)
+    }   
+
+    pub fn get_payment_by_ref(/*env: Env, payment_id: BytesN<32>*/){
+        
+    }
+
+    pub fn cancel(/*env: Env, payment_id: u64*/){
+
+    }
+
+    pub fn hello(env: Env, to: String) -> Vec<String> {
+        vec![&env, String::from_str(&env, "Hello"), to]
+    }
+
+    //Internal helper functions
+
     fn ensure_asset_is_supported(env: &Env, asset: &Address) -> Result<(), PaymentError>{
         let is_supported_asset: bool = env
             .storage()
@@ -328,18 +383,6 @@ impl Payment {
         }else{
             Err(PaymentError::UnsupportedAsset)
         }
-    }
-
-    pub fn get_payment_by_id(/*env: Env, payment_id: BytesN<32>*/){
-        
-    }
-
-    pub fn cancel(/*env: Env, payment_id: u64*/){
-
-    }
-
-    pub fn hello(env: Env, to: String) -> Vec<String> {
-        vec![&env, String::from_str(&env, "Hello"), to]
     }
 }
 
