@@ -347,7 +347,7 @@ impl Payment {
     }
 
     #[only_owner]
-    pub fn revoke_asset_support(env: &Env, asset: Address) -> Result<bool, PaymentError>{
+    pub fn discontinue_asset(env: &Env, asset: Address) -> Result<bool, PaymentError>{
         let is_supported: bool = env.storage().instance().get(&PaymentData::PaymentAsset(asset.clone())).unwrap_or(false);
         if !is_supported{
             return Err(PaymentError::AssetNotActive);
