@@ -361,14 +361,6 @@ impl Payment {
         
     }
 
-    pub fn cancel(/*env: Env, payment_id: u64*/){
-
-    }
-
-    pub fn hello(env: Env, to: String) -> Vec<String> {
-        vec![&env, String::from_str(&env, "Hello"), to]
-    }
-
     //Internal helper functions
 
     fn ensure_asset_is_supported(env: &Env, asset: &Address) -> Result<(), PaymentError>{
