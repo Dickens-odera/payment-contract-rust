@@ -55,7 +55,7 @@ pub struct LogWithdraw{
 #[contractevent]
 pub struct LogPay {
     #[topic]
-    pub caller: Address,
+    pub payer: Address,
     #[topic]
     pub asset_address: Address,
     pub recipient: Address,
@@ -240,6 +240,7 @@ impl Payment {
     }
 
     pub fn withdraw_all(env: Env, user_address: Address, asset: &Address) -> Result<bool, PaymentError>{
+        //TODO check if there are any scheduled payments and there amounts
         user_address.require_auth();
         Self::ensure_asset_is_supported(&env, asset)?;
 
@@ -287,13 +288,13 @@ impl Payment {
 
     pub fn pay(
         env: Env, 
-        user_address: Address, 
+        payer: Address, 
         asset_address: &Address, 
         recipient: Address, 
         amount: i128,
         /*reference: BytesN<32>*/
     ) ->Result<bool, PaymentError>{
-        user_address.require_auth();
+        payer.require_auth();
         Self::ensure_asset_is_supported(&env, asset_address)?;
 
         if amount <= 0 {
@@ -301,7 +302,7 @@ impl Payment {
         }
 
         let timestamp: u64 = env.ledger().timestamp();
-        let user_balance_key: PaymentData = PaymentData::Balance(user_address.clone(), asset_address.clone());
+        let user_balance_key: PaymentData = PaymentData::Balance(payer.clone(), asset_address.clone());
         let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset_address.clone());
 
         let user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0);
@@ -325,7 +326,7 @@ impl Payment {
         token_client.transfer(&env.current_contract_address(), recipient.clone(), &amount);
 
         LogPay{
-            caller: user_address.clone(),
+            payer,
             asset_address: asset_address.clone(),
             recipient: recipient.clone(),
             amount: amount,
@@ -375,8 +376,24 @@ impl Payment {
         Ok(true)
     }   
 
-    pub fn get_payment_by_ref(/*env: Env, payment_id: BytesN<32>*/){
+    pub fn get_payment_by_ref(/*env: Env, reference: BytesN<32>*/){
         
+    }
+
+    pub fn get_all_payments(/*env: &Env*/) {
+
+    }
+
+    pub fn get_all_payments_by_user(/*env: &Env, user_address: Address*/){
+
+    }
+
+    pub fn schedule_payment(/*env: &Env, asset:Address, amount: i128, due_date: u64*/){
+
+    }
+
+    pub fn cancel_scheduled_payment(/*env: &Env, reference: BytesN<32>*/){
+
     }
 
     //Internal helper functions
