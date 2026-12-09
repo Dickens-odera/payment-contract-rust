@@ -336,6 +336,7 @@ impl Payment {
         }
 
         env.storage().instance().set(&PaymentData::PaymentAsset(asset.clone()), &true);
+        env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         LogAssetAdded{
             caller: user_address.clone(),
@@ -354,6 +355,8 @@ impl Payment {
 
         }
         env.storage().instance().set(&PaymentData::PaymentAsset(asset), &false);
+        env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
         Ok(true)
     }   
 
