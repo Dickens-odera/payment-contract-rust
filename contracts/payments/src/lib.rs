@@ -19,6 +19,7 @@ pub enum PaymentData {
 }
 
 #[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum PaymentError {
     InvalidAmount = 1,
     UnsupportedAsset = 2,
