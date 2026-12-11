@@ -16,7 +16,18 @@ use stellar_macros::{only_owner, only_role, only_admin, when_not_paused, when_pa
 pub enum PaymentData {
     Balance(Address, Address), // (user_address, asset_address) -> i128
     PaymentAsset(Address), // (asset_address) -> bool    
-    TotalDeposit(Address) //(asset_address) -> i128
+    TotalDeposit(Address), //(asset_address) -> i128
+    Payment(BytesN<16>)
+}
+
+#[contracttype]
+pub struct PaymentRecord{
+    pub reference: BytesN<16>,
+    pub asset: Address,
+    pub payer: Address,
+    pub recipient: Address,
+    pub amount: i128,
+    pub timestamp: u64,
 }
 
 #[contracterror]
@@ -28,7 +39,8 @@ pub enum PaymentError {
     ArithmeticOverflow = 4,
     ArithmeticUnderflow = 5,
     AssetAlreadySupported = 6,
-    AssetNotActive= 7
+    AssetNotActive = 7,
+    DuplicatePaymentRef = 8,
 }
 
 #[contractevent]
@@ -292,13 +304,19 @@ impl Payment {
         asset_address: &Address, 
         recipient: Address, 
         amount: i128,
-        /*reference: BytesN<32>*/
+        reference: BytesN<16>
     ) ->Result<bool, PaymentError>{
         payer.require_auth();
         Self::ensure_asset_is_supported(&env, asset_address)?;
 
         if amount <= 0 {
             return Err(PaymentError::InvalidAmount);
+        }
+
+        let payment_key: PaymentData = PaymentData::Payment(reference.clone());
+
+        if env.storage().persistent().has(&payment_key) {
+            return Err(PaymentError::DuplicatePaymentRef);
         }
 
         let timestamp: u64 = env.ledger().timestamp();
@@ -320,6 +338,18 @@ impl Payment {
 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
         env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
+        let new_payment_record: PaymentRecord = PaymentRecord {
+            reference: reference.clone(),
+            asset: asset_address.clone(),
+            payer: payer.clone(),
+            recipient: recipient.clone(),
+            amount,
+            timestamp
+        };
+
+        env.storage().persistent().set(&payment_key, &new_payment_record);
+        env.storage().persistent().extend_ttl(&payment_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         let token_client: TokenClient = token::Client::new(&env, asset_address);
 
@@ -376,8 +406,8 @@ impl Payment {
         Ok(true)
     }   
 
-    pub fn get_payment_by_ref(/*env: Env, reference: BytesN<32>*/){
-        
+    pub fn get_payment_by_ref(env: Env, reference: BytesN<16>) -> Option<PaymentRecord> {
+        env.storage().persistent().get(&PaymentData::Payment(reference))
     }
 
     pub fn get_all_payments(/*env: &Env*/) {
