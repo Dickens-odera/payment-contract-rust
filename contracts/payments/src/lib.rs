@@ -159,7 +159,7 @@ impl Payment {
             .checked_add(amount)
             .ok_or(PaymentError::ArithmeticOverflow)?;
 
-        env.storage().instance().set(&asset_balance_key, &new_deposit_total);
+        env.storage().persistent().set(&asset_balance_key, &new_deposit_total);
         env.storage().persistent().set(&user_balance_key, &new_user_balance); 
 
         env.storage().instance().set(&LAST_DEPOSIT_TIMESTAMP, &timestamp);
@@ -167,6 +167,8 @@ impl Payment {
         // Extend TTL (Time-To-Live) so the user's balance isn't archived
         // Extends to 30 days (~518,400 ledgers) if remaining TTL drops below ~7 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().persistent().extend_ttl(&asset_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
         env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         LogDeposit {
@@ -183,7 +185,7 @@ impl Payment {
         Self::ensure_asset_is_supported(&env, asset)?;
         let key: PaymentData = PaymentData::TotalDeposit(asset.clone());
 
-        let asset_balance: i128 = env.storage().instance().get(&key).unwrap_or(0);
+        let asset_balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
         Ok(asset_balance)
     }
 
@@ -221,7 +223,7 @@ impl Payment {
         let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset.clone());
 
         let current_user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0);
-        let total_deposit_balance: i128 = env.storage().instance().get(&asset_balance_key).unwrap_or(0);
+        let total_deposit_balance: i128 = env.storage().persistent().get(&asset_balance_key).unwrap_or(0);
 
         if amount > current_user_balance {
             return Err(PaymentError::AmountExceedsBalance);
@@ -230,10 +232,12 @@ impl Payment {
         let new_user_balance: i128 = current_user_balance.checked_sub(amount).ok_or(PaymentError::ArithmeticUnderflow)?;
         let new_asset_balance: i128 = total_deposit_balance.checked_sub(amount).ok_or(PaymentError::ArithmeticUnderflow)?;
         
-        env.storage().instance().set(&asset_balance_key, &new_asset_balance);
+        env.storage().persistent().set(&asset_balance_key, &new_asset_balance);
         env.storage().persistent().set(&user_balance_key, &new_user_balance);
 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().persistent().extend_ttl(&asset_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
         env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         let token_client: TokenClient = token::Client::new(&env, &asset);
@@ -268,7 +272,7 @@ impl Payment {
 
         let total_deposit: i128 = env
             .storage()
-            .instance()
+            .persistent()
             .get(&asset_balance_key)
             .unwrap_or(0);
 
@@ -276,11 +280,13 @@ impl Payment {
             .checked_sub(user_balance)
             .ok_or(PaymentError::ArithmeticUnderflow)?;
 
-        env.storage().instance().set(&asset_balance_key, &new_asset_balance);
+        env.storage().persistent().set(&asset_balance_key, &new_asset_balance);
 
         env.storage().persistent().set(&user_balance_key, &0_i128);
 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().persistent().extend_ttl(&asset_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
         env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         let token_client: TokenClient = token::Client::new(&env, asset);
@@ -324,7 +330,7 @@ impl Payment {
         let asset_balance_key: PaymentData = PaymentData::TotalDeposit(asset_address.clone());
 
         let user_balance: i128 = env.storage().persistent().get(&user_balance_key).unwrap_or(0);
-        let asset_balance: i128 = env.storage().instance().get(&asset_balance_key).unwrap_or(0);
+        let asset_balance: i128 = env.storage().persistent().get(&asset_balance_key).unwrap_or(0);
 
         if user_balance == 0 {
             return Err(PaymentError::AmountExceedsBalance);
@@ -334,9 +340,11 @@ impl Payment {
         let new_asset_balance: i128 = asset_balance.checked_sub(amount).ok_or(PaymentError::ArithmeticUnderflow)?;
 
         env.storage().persistent().set(&user_balance_key, &new_user_balance);
-        env.storage().instance().set(&asset_balance_key, &new_asset_balance);
+        env.storage().persistent().set(&asset_balance_key, &new_asset_balance);
 
         env.storage().persistent().extend_ttl(&user_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+        env.storage().persistent().extend_ttl(&asset_balance_key, MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
+
         env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         let new_payment_record: PaymentRecord = PaymentRecord {
@@ -369,13 +377,13 @@ impl Payment {
 
     #[only_owner]
     pub fn add_supported_asset(env: &Env, user_address: Address, asset: Address) -> Result<bool, PaymentError> {
-        let is_supported: bool = env.storage().instance().get(&PaymentData::PaymentAsset(asset.clone())).unwrap_or(false);
+        let is_supported: bool = env.storage().persistent().get(&PaymentData::PaymentAsset(asset.clone())).unwrap_or(false);
 
         if is_supported {
             return Err(PaymentError::AssetAlreadySupported);
         }
 
-        env.storage().instance().set(&PaymentData::PaymentAsset(asset.clone()), &true);
+        env.storage().persistent().set(&PaymentData::PaymentAsset(asset.clone()), &true);
         env.storage().instance().extend_ttl(MIN_EXTENSION_TTL, MAX_EXTENSION_TTL);
 
         LogAssetAdded{
