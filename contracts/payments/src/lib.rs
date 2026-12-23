@@ -43,7 +43,7 @@ pub enum PaymentError {
     DuplicatePaymentRef = 8,
 }
 
-#[contractevent]
+#[contractevent(topics = ["deposit"], data_format = "map")]
 pub struct LogDeposit {
     #[topic]
     pub user_address: Address,
@@ -53,7 +53,7 @@ pub struct LogDeposit {
     pub timestamp: u64,
 }
 
-#[contractevent]
+#[contractevent(topics = ["withdraw"], data_format = "map")]
 pub struct LogWithdraw{
     #[topic]
     pub caller: Address,
@@ -64,7 +64,7 @@ pub struct LogWithdraw{
     pub timestamp: u64
 }
 
-#[contractevent]
+#[contractevent(topics = ["pay"], data_format = "map")]
 pub struct LogPay {
     #[topic]
     pub payer: Address,
@@ -75,7 +75,7 @@ pub struct LogPay {
     pub timestamp: u64
 }
 
-#[contractevent]
+#[contractevent(topics = ["asset_added"], data_format = "map")] //single-value
 pub struct LogAssetAdded{
     #[topic]
     pub caller: Address,
@@ -84,13 +84,20 @@ pub struct LogAssetAdded{
     pub timestamp: u64
 }
 
-#[contractevent]
+#[contractevent(topics = ["asset_discontinued"], data_format = "map")]
 pub struct LogAssetDiscontinued{
     #[topic]
-    caller: Address,
+    pub caller: Address,
     #[topic]
-    asset: Address,
-    timestamp: u64
+    pub asset: Address,
+    pub timestamp: u64
+}
+
+#[contractevent(topics = ["manager_added"], data_format="map")]
+pub struct LogManagerAdded{
+    #[topic]
+    pub caller: Address,
+    pub new_manager: Address
 }
 
 const LAST_DEPOSIT_TIMESTAMP: Symbol = symbol_short!("TIMESTAMP");
