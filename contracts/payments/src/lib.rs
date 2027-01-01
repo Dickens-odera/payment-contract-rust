@@ -1,10 +1,10 @@
 #![no_std]
 
-pub mod constants;
-pub mod errors;
-pub mod events;
-pub mod helpers;
-pub mod models;
+mod constants;
+mod errors;
+mod events;
+mod helpers;
+mod models;
 
 use soroban_sdk::token::TokenClient;
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Symbol, Vec};
